@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Squat Counter - โดย Khemika</title>
+    
+    <!-- ดึง MediaPipe Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils"></script>
+
+    <style>
+        body { font-family: 'Prompt', sans-serif; margin: 0; background: #222; color: white; text-align: center; }
+        .header { padding: 20px; background: #333; }
+        #stats-container { display: flex; justify-content: center; gap: 20px; padding: 15px; }
+        .stat-box { background: #444; padding: 10px 20px; border-radius: 10px; min-width: 120px; }
+        .stat-value { font-size: 2rem; font-weight: bold; color: #00ffcc; }
+        #video-wrapper { position: relative; display: inline-block; width: 90%; max-width: 640px; margin-top: 10px; }
+        video, canvas { border-radius: 15px; width: 100%; height: auto; }
+        canvas { position: absolute; top: 0; left: 0; }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <h1>🏋️ AI Squat Counter</h1>
+</div>
+
+<div id="stats-container">
+    <div class="stat-box">
+        <div>คะแนน</div>
+        <div id="counter" class="stat-value">0</div>
+    </div>
+    <div class="stat-box">
+        <div>สถานะ</div>
+        <div id="stage" class="stat-value">-</div>
+    </div>
+</div>
+
+<div id="video-wrapper">
+    <video id="input_video"></video>
+    <canvas id="output_canvas"></canvas>
+</div>
+
+<script>
+const videoElement = document.getElementById('input_video');
+const canvasElement = document.getElementById('output_canvas');
+const canvasCtx = canvasElement.getContext('2d');
+const counterElement = document.getElementById('counter');
+const stageElement = document.getElementById('stage');
+
+let counter = 0;
+let stage = null;
+
+// ฟังก์ชันคำนวณมุมระหว่าง 3 จุด
+function calculateAngle(a, b, c) {
+    let radians = Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(a.y - b.y, a.x - b.x);
+    let angle = Math.abs(radians * 180.0 / Math.PI);
+    if (angle > 180.0) angle = 360 - angle;
+    return angle;
+}
+
+function onResults(results) {
+    // ตั้งค่าขนาด Canvas ให้เท่ากับ Video
+    canvasElement.width = videoElement.videoWidth;
+    canvasElement.height = videoElement.videoHeight;
+
+    canvasCtx.save();
+    canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+    canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+
+    if (results.poseLandmarks) {
+        // วาดเส้น Skeleton
+        drawConnectors(canvasCtx, results.poseLandmarks, POSE_CONNECTIONS, {color: '#00FF00', lineWidth: 4});
+        drawLandmarks(canvasCtx, results.poseLandmarks, {color: '#FF0000', lineWidth: 2});
+
+        // ดึงพิกัดจุดที่ต้องใช้ (สะโพก, เข่า, ข้อเท้า ข้างซ้าย)
+        const hip = results.poseLandmarks[23];
+        const knee = results.poseLandmarks[25];
+        const ankle = results.poseLandmarks[27];
+
+        // คำนวณมุมเข่า
+        const angle = calculateAngle(hip, knee, ankle);
+
+        // Logic การนับ Squat
+        if (angle < 90) {
+            stage = "down";
+            stageElement.innerText = "ลงสุด!";
+            stageElement.style.color = "#ffeb3b";
+        }
+        if (angle > 160 && stage === "down") {
+            stage = "up";
+            counter++;
+            counterElement.innerText = counter;
+            stageElement.innerText = "ขึ้นสุด!";
+            stageElement.style.color = "#00ffcc";
+        }
+    }
+    canvasCtx.restore();
+}
+
+const pose = new Pose({
+    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+});
+
+pose.setOptions({
+    modelComplexity: 1,
+    smoothLandmarks: true,
+    minDetectionConfidence: 0.5,
+    minTrackingConfidence: 0.5
+});
+
+pose.onResults(onResults);
+
+const camera = new Camera(videoElement, {
+    onFrame: async () => {
+        await pose.send({image: videoElement});
+    },
+    width: 640,
+    height: 480
+});
+camera.start();
+</script>
+
+</body>
+</html>
